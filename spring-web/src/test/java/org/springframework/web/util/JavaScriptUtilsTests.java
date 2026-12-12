@@ -64,4 +64,18 @@ public class JavaScriptUtilsTests {
 		assertEquals("\\u003C\\u003E", JavaScriptUtils.javaScriptEscape("<>"));
 	}
 
+	// gh-36795
+
+	@Test
+	public void escapeBacktick() {
+		assertEquals("\\u0060", JavaScriptUtils.javaScriptEscape("`"));
+	}
+
+	// gh-36795
+
+	@Test
+	public void escapeDollarSign() {
+		assertEquals("\\u0024", JavaScriptUtils.javaScriptEscape("$"));
+	}
+
 }

@@ -89,6 +89,14 @@ public class JavaScriptUtils {
 			else if (c == '\u2029') {
 				filtered.append("\\u2029");
 			}
+			// Backtick (template literal delimiter in ECMA-262)
+			else if (c == '`') {
+				filtered.append("\\u0060");
+			}
+			// Dollar sign (template literal substitution in ECMA-262)
+			else if (c == '$') {
+				filtered.append("\\u0024");
+			}
 			else {
 				filtered.append(c);
 			}
