@@ -22,8 +22,11 @@ import java.util.Locale;
 
 import static org.junit.Assert.*;
 
+import org.springframework.context.ApplicationContextException;
 import org.springframework.context.support.StaticApplicationContext;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.ClassUtils;
+import org.springframework.util.ResourceUtils;
 
 /**
  * @author Rob Harrop
@@ -47,5 +50,46 @@ public class XsltViewResolverTests {
 		XsltView view = (XsltView) viewResolver.resolveViewName(viewName, Locale.ENGLISH);
 		assertNotNull("View should not be null", view);
 		assertEquals("Incorrect URL", prefix + viewName + suffix, view.getUrl());
+	}
+
+	@Test
+	public void resolveViewLoadsStylesheet() throws Exception {
+		StaticApplicationContext ctx = new StaticApplicationContext();
+		ctx.refresh();
+
+		XsltViewResolver viewResolver = new XsltViewResolver();
+		viewResolver.setPrefix("/" + ClassUtils.classPackageAsResourcePath(getClass()) + "/");
+		viewResolver.setSuffix(".xsl");
+		viewResolver.setApplicationContext(ctx);
+
+		XsltView view = (XsltView) viewResolver.resolveViewName("products", Locale.ENGLISH);
+		assertNotNull("View should not be null", view);
+	}
+
+	@Test
+	public void resolveViewWithUrlViewNameIsRejected() throws Exception {
+		StaticApplicationContext ctx = new StaticApplicationContext();
+		ctx.refresh();
+
+		XsltViewResolver viewResolver = new XsltViewResolver();
+		viewResolver.setSuffix(".xsl");
+		viewResolver.setApplicationContext(ctx);
+
+		String fileUrl = new ClassPathResource("products.xsl", getClass()).getURL().toExternalForm();
+		assertInvalidViewName(viewResolver, fileUrl.substring(0, fileUrl.length() - ".xsl".length()));
+		assertInvalidViewName(viewResolver, ResourceUtils.CLASSPATH_URL_PREFIX +
+				ClassUtils.classPackageAsResourcePath(getClass()) + "/products");
+		assertInvalidViewName(viewResolver, "http://example.org/evil");
+	}
+
+	private void assertInvalidViewName(XsltViewResolver viewResolver, String viewName) throws Exception {
+		try {
+			viewResolver.resolveViewName(viewName, Locale.ENGLISH);
+			fail("Expected ApplicationContextException for view name '" + viewName + "'");
+		}
+		catch (ApplicationContextException ex) {
+			assertTrue("Unexpected message for '" + viewName + "': " + ex.getMessage(),
+					ex.getMessage().startsWith("Invalid XSLT stylesheet location"));
+		}
 	}
 }

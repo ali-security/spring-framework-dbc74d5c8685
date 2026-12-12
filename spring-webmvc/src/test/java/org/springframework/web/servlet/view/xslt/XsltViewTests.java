@@ -34,6 +34,7 @@ import org.dom4j.io.SAXReader;
 
 import org.junit.Test;
 
+import org.springframework.context.ApplicationContextException;
 import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -150,6 +151,71 @@ public class XsltViewTests {
 		assertHtmlOutput(this.response.getContentAsString());
 		assertTrue(this.response.getContentAsString().indexOf("Product List") > -1);
 
+	}
+
+	@Test
+	public void invalidStylesheetLocation() {
+		assertInvalidStylesheetLocation("file:products.xsl");
+		assertInvalidStylesheetLocation("/file:products.xsl");
+	}
+
+	@Test
+	public void stylesheetLocationWithUrlIsRejected() throws Exception {
+		String fileUrl = new ClassPathResource("products.xsl", getClass()).getURL().toExternalForm();
+		assertInvalidStylesheetLocation(fileUrl);
+		assertInvalidStylesheetLocation("/" + fileUrl);
+		assertInvalidStylesheetLocation("classpath:org/springframework/web/servlet/view/xslt/products.xsl");
+		assertInvalidStylesheetLocation("classpath:/org/springframework/web/servlet/view/xslt/products.xsl");
+		assertInvalidStylesheetLocation("file:/etc/passwd");
+		assertInvalidStylesheetLocation("http://example.org/evil.xsl");
+		assertInvalidStylesheetLocation("/http://example.org/evil.xsl");
+		assertInvalidStylesheetLocation(" //http://example.org/evil.xsl");
+		assertInvalidStylesheetLocation("url:http://example.org/evil.xsl");
+	}
+
+	@Test
+	public void stylesheetLocationWithTraversalIsRejected() {
+		assertInvalidStylesheetLocation("../../WEB-INF/web.xml");
+		assertInvalidStylesheetLocation("/WEB-INF/views/products.xsl");
+		assertInvalidStylesheetLocation("/web-inf/views/products.xsl");
+		assertInvalidStylesheetLocation("\\..\\..\\META-INF\\MANIFEST.MF");
+		assertInvalidStylesheetLocation("/org/springframework/web/servlet/view/xslt/../xslt/products.xsl");
+	}
+
+	@Test
+	public void stylesheetLocationWithEncodedSequencesIsRejected() {
+		assertInvalidStylesheetLocation("/org/springframework/%2e%2e/%2e%2e/secret.xsl");
+		assertInvalidStylesheetLocation("/org/springframework/%252e%252e/%252e%252e/secret.xsl");
+		assertInvalidStylesheetLocation("file%3A%2Fetc%2Fpasswd");
+		assertInvalidStylesheetLocation("%2Ffile:products.xsl");
+		assertInvalidStylesheetLocation("/%57EB-INF/views/products.xsl");
+		assertInvalidStylesheetLocation("/org/springframework/%zz/products.xsl");
+		assertInvalidStylesheetLocation("   ");
+	}
+
+	@Test
+	public void stylesheetLocationIsNormalized() throws Exception {
+		Source source = new StreamSource(getProductDataResource().getInputStream());
+		XsltView view = getXsltView("//org/springframework/web/servlet/view/xslt//products.xsl");
+		view.render(singletonMap("someKey", source), this.request, this.response);
+		assertHtmlOutput(this.response.getContentAsString());
+
+		MockHttpServletResponse otherResponse = new MockHttpServletResponse();
+		source = new StreamSource(getProductDataResource().getInputStream());
+		view = getXsltView("\\org\\springframework\\web\\servlet\\view\\xslt\\products.xsl");
+		view.render(singletonMap("someKey", source), this.request, otherResponse);
+		assertHtmlOutput(otherResponse.getContentAsString());
+	}
+
+	private void assertInvalidStylesheetLocation(String location) {
+		try {
+			getXsltView(location);
+			fail("Expected ApplicationContextException for stylesheet location '" + location + "'");
+		}
+		catch (ApplicationContextException ex) {
+			assertTrue("Unexpected message for '" + location + "': " + ex.getMessage(),
+					ex.getMessage().startsWith("Invalid XSLT stylesheet location"));
+		}
 	}
 
 	private org.w3c.dom.Document getDomDocument() throws ParserConfigurationException, SAXException, IOException {
