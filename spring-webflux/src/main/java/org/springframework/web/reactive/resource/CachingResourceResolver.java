@@ -94,8 +94,7 @@ public class CachingResourceResolver extends AbstractResourceResolver {
 		StringBuilder key = new StringBuilder(RESOLVED_RESOURCE_CACHE_KEY_PREFIX);
 		key.append(requestPath);
 		if (exchange != null) {
-			String encoding = exchange.getRequest().getHeaders().getFirst("Accept-Encoding");
-			if (encoding != null && encoding.contains("gzip")) {
+			if (GzipResourceResolver.parseAcceptEncoding(exchange).contains("gzip")) {
 				key.append("+encoding=gzip");
 			}
 		}

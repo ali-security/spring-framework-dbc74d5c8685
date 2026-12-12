@@ -147,4 +147,57 @@ public class CachingResourceResolverTests {
 		assertSame(gzResource, this.chain.resolveResource(request, "bar.css", this.locations));
 	}
 
+	@Test  // CVE-2026-22741
+	public void resolveResourceAcceptEncodingCacheKeyIsCaseInsensitive() {
+		String file = "bar.css";
+
+		for (String acceptEncoding : new String[] {"GZIP", "Gzip", "deflate, GZIP;q=1.0", " br , gzip "}) {
+			this.cache.clear();
+			MockHttpServletRequest request = new MockHttpServletRequest("GET", file);
+			request.addHeader("Accept-Encoding", acceptEncoding);
+			Resource expected = this.chain.resolveResource(request, file, this.locations);
+
+			Cache.ValueWrapper gzipEntry = this.cache.get(resourceKey(file + "+encoding=gzip"));
+			assertNotNull("Expected gzip cache key for Accept-Encoding [" + acceptEncoding + "]", gzipEntry);
+			assertEquals(expected, gzipEntry.get());
+			assertNull(this.cache.get(resourceKey(file)));
+		}
+	}
+
+	@Test  // CVE-2026-22741
+	public void resolveResourceSubstringEncodingNotInCacheKey() {
+		String file = "bar.css";
+
+		for (String acceptEncoding : new String[] {"xgzip", "gzipx", "x-gzip-foo", "identity, notgzip;q=1", "   "}) {
+			this.cache.clear();
+			MockHttpServletRequest request = new MockHttpServletRequest("GET", file);
+			request.addHeader("Accept-Encoding", acceptEncoding);
+			Resource expected = this.chain.resolveResource(request, file, this.locations);
+
+			Cache.ValueWrapper plainEntry = this.cache.get(resourceKey(file));
+			assertNotNull("Expected plain cache key for Accept-Encoding [" + acceptEncoding + "]", plainEntry);
+			assertEquals(expected, plainEntry.get());
+			assertNull(this.cache.get(resourceKey(file + "+encoding=gzip")));
+		}
+	}
+
+	@Test  // CVE-2026-22741
+	public void cacheKeyMatchesGzipResolution() {
+		CachingResourceResolver cachingResolver = new CachingResourceResolver(this.cache);
+
+		for (String acceptEncoding : new String[] {"gzip", "GZIP", "deflate, gzip;q=1.0", "xgzip", "gzipx", "   "}) {
+			MockHttpServletRequest request = new MockHttpServletRequest("GET", "bar.css");
+			request.addHeader("Accept-Encoding", acceptEncoding);
+			boolean gzipAccepted = GzipResourceResolver.parseAcceptEncoding(request).contains("gzip");
+			String cacheKey = cachingResolver.computeKey(request, "bar.css");
+
+			assertEquals("Cache key [" + cacheKey + "] disagrees with gzip resolution for Accept-Encoding [" +
+					acceptEncoding + "]", gzipAccepted, cacheKey.endsWith("+encoding=gzip"));
+		}
+	}
+
+	private static String resourceKey(String key) {
+		return CachingResourceResolver.RESOLVED_RESOURCE_CACHE_KEY_PREFIX + key;
+	}
+
 }

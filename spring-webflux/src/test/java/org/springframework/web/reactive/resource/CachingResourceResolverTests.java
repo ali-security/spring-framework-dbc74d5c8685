@@ -32,6 +32,7 @@ import org.springframework.mock.http.server.reactive.test.MockServerHttpRequest;
 import org.springframework.mock.web.test.server.MockServerWebExchange;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
@@ -154,6 +155,59 @@ public class CachingResourceResolverTests {
 
 		exchange = MockServerWebExchange.from(MockServerHttpRequest.get(file).header("Accept-Encoding", "gzip"));
 		assertSame(gzResource, this.chain.resolveResource(exchange, file, this.locations).block(TIMEOUT));
+	}
+
+	@Test  // CVE-2026-22741
+	public void resolveResourceAcceptEncodingCacheKeyIsCaseInsensitive() {
+		String file = "bar.css";
+
+		for (String acceptEncoding : new String[] {"GZIP", "Gzip", "deflate, GZIP;q=1.0", " br , gzip "}) {
+			this.cache.clear();
+			MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(file)
+					.header("Accept-Encoding", acceptEncoding));
+			Resource expected = this.chain.resolveResource(exchange, file, this.locations).block(TIMEOUT);
+
+			Cache.ValueWrapper gzipEntry = this.cache.get(resourceKey(file + "+encoding=gzip"));
+			assertNotNull("Expected gzip cache key for Accept-Encoding [" + acceptEncoding + "]", gzipEntry);
+			assertEquals(expected, gzipEntry.get());
+			assertNull(this.cache.get(resourceKey(file)));
+		}
+	}
+
+	@Test  // CVE-2026-22741
+	public void resolveResourceSubstringEncodingNotInCacheKey() {
+		String file = "bar.css";
+
+		for (String acceptEncoding : new String[] {"xgzip", "gzipx", "x-gzip-foo", "identity, notgzip;q=1", "   "}) {
+			this.cache.clear();
+			MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(file)
+					.header("Accept-Encoding", acceptEncoding));
+			Resource expected = this.chain.resolveResource(exchange, file, this.locations).block(TIMEOUT);
+
+			Cache.ValueWrapper plainEntry = this.cache.get(resourceKey(file));
+			assertNotNull("Expected plain cache key for Accept-Encoding [" + acceptEncoding + "]", plainEntry);
+			assertEquals(expected, plainEntry.get());
+			assertNull(this.cache.get(resourceKey(file + "+encoding=gzip")));
+		}
+	}
+
+	@Test  // CVE-2026-22741
+	public void cacheKeyMatchesGzipResolution() {
+		CachingResourceResolver cachingResolver = new CachingResourceResolver(this.cache);
+
+		for (String acceptEncoding : new String[] {"gzip", "GZIP", "deflate, gzip;q=1.0", "xgzip", "gzipx", "   "}) {
+			MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("bar.css")
+					.header("Accept-Encoding", acceptEncoding));
+			boolean gzipAccepted = GzipResourceResolver.parseAcceptEncoding(exchange).contains("gzip");
+			String cacheKey = cachingResolver.computeKey(exchange, "bar.css");
+
+			assertEquals("Cache key [" + cacheKey + "] disagrees with gzip resolution for Accept-Encoding [" +
+					acceptEncoding + "]", gzipAccepted, cacheKey.endsWith("+encoding=gzip"));
+		}
+	}
+
+	private static String resourceKey(String key) {
+		return CachingResourceResolver.RESOLVED_RESOURCE_CACHE_KEY_PREFIX + key;
 	}
 
 }
